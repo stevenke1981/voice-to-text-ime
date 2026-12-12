@@ -1,5 +1,5 @@
 use tray_icon::{
-    menu::{Menu, MenuItem, MenuId},
+    menu::{Menu, MenuId, MenuItem},
     TrayIcon, TrayIconBuilder,
 };
 
@@ -24,7 +24,11 @@ pub fn setup_tray() -> TrayHandle {
         .build()
         .unwrap();
 
-    TrayHandle { icon: tray, quit_id, settings_id }
+    TrayHandle {
+        icon: tray,
+        quit_id,
+        settings_id,
+    }
 }
 
 fn create_mic_icon() -> tray_icon::Icon {
@@ -42,38 +46,38 @@ fn create_mic_icon() -> tray_icon::Icon {
 
             // Outer circle (dark bg)
             if dist <= 15.0 {
-                rgba[i]   = 30;
-                rgba[i+1] = 30;
-                rgba[i+2] = 40;
-                rgba[i+3] = 230;
+                rgba[i] = 30;
+                rgba[i + 1] = 30;
+                rgba[i + 2] = 40;
+                rgba[i + 3] = 230;
             }
             // Mic body: narrow vertical rectangle in center
             if dx.abs() < 4.0 && dy > -9.0 && dy < 3.0 {
-                rgba[i]   = 80;
-                rgba[i+1] = 180;
-                rgba[i+2] = 255;
-                rgba[i+3] = 255;
+                rgba[i] = 80;
+                rgba[i + 1] = 180;
+                rgba[i + 2] = 255;
+                rgba[i + 3] = 255;
             }
             // Mic arc: ring below center
             if dist > 7.0 && dist < 9.5 && dy > 0.0 && dy < 8.0 {
-                rgba[i]   = 80;
-                rgba[i+1] = 180;
-                rgba[i+2] = 255;
-                rgba[i+3] = 255;
+                rgba[i] = 80;
+                rgba[i + 1] = 180;
+                rgba[i + 2] = 255;
+                rgba[i + 3] = 255;
             }
             // Mic stand: thin vertical line below arc
             if dx.abs() < 1.5 && dy > 8.0 && dy < 12.0 {
-                rgba[i]   = 80;
-                rgba[i+1] = 180;
-                rgba[i+2] = 255;
-                rgba[i+3] = 255;
+                rgba[i] = 80;
+                rgba[i + 1] = 180;
+                rgba[i + 2] = 255;
+                rgba[i + 3] = 255;
             }
             // Mic base: short horizontal line at bottom
             if dx.abs() < 4.0 && dy > 11.0 && dy < 13.0 {
-                rgba[i]   = 80;
-                rgba[i+1] = 180;
-                rgba[i+2] = 255;
-                rgba[i+3] = 255;
+                rgba[i] = 80;
+                rgba[i + 1] = 180;
+                rgba[i + 2] = 255;
+                rgba[i + 3] = 255;
             }
         }
     }

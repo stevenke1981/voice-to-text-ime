@@ -1,6 +1,8 @@
 use anyhow::Result;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
+use rubato::{
+    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+};
 use std::sync::{Arc, Mutex};
 
 pub struct AudioRecorder {
@@ -12,8 +14,8 @@ pub struct AudioRecorder {
 impl AudioRecorder {
     pub fn new() -> Result<Self> {
         let buffer = Arc::new(Mutex::new(Vec::new()));
-        Ok(Self { 
-            buffer, 
+        Ok(Self {
+            buffer,
             stream: None,
             sample_rate: 16000,
         })
@@ -21,10 +23,12 @@ impl AudioRecorder {
 
     pub fn start_recording(&mut self) -> Result<()> {
         let host = cpal::default_host();
-        let device = host.default_input_device().ok_or_else(|| anyhow::anyhow!("No input device found"))?;
+        let device = host
+            .default_input_device()
+            .ok_or_else(|| anyhow::anyhow!("No input device found"))?;
         let config = device.default_input_config()?;
         let stream_config: cpal::StreamConfig = config.clone().into();
-        
+
         self.sample_rate = stream_config.sample_rate.0;
         let buffer = Arc::clone(&self.buffer);
         buffer.lock().unwrap().clear();
@@ -36,7 +40,7 @@ impl AudioRecorder {
                 b.extend_from_slice(data);
             },
             |err| eprintln!("Audio stream error: {}", err),
-            None
+            None,
         )?;
 
         stream.play()?;

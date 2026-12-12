@@ -67,10 +67,24 @@ fn wire_ui_callbacks(app: &VoiceInputWindow, engine_tx: Sender<AppEvent>) {
 
     let tx = engine_tx.clone();
     let app_weak = app.as_weak();
+    app.on_hotkey_changed(move |value| {
+        if let Some(app) = app_weak.upgrade() {
+            let mut config = read_config_from_ui(&app);
+            config.hotkey = hotkey_from_label(&value);
+            commit_config(&app, &tx, config);
+        }
+    });
+
+    let tx = engine_tx.clone();
+    let app_weak = app.as_weak();
     app.on_mode_changed(move |value| {
         if let Some(app) = app_weak.upgrade() {
             let mut config = read_config_from_ui(&app);
-            config.mode = if value.as_str() == "切換模式" { Mode::Toggle } else { Mode::HoldToTalk };
+            config.mode = if value.as_str() == "切換模式" {
+                Mode::Toggle
+            } else {
+                Mode::HoldToTalk
+            };
             commit_config(&app, &tx, config);
         }
     });
@@ -100,7 +114,13 @@ fn start_menu_listener(tray: &TrayHandle, gui_tx: Sender<AppEvent>) {
 fn start_tray_icon_listener(app_weak: slint::Weak<VoiceInputWindow>) {
     thread::spawn(move || {
         while let Ok(ev) = TrayIconEvent::receiver().recv() {
-            if matches!(ev, TrayIconEvent::Click { button: MouseButton::Left, .. }) {
+            if matches!(
+                ev,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    ..
+                }
+            ) {
                 let app_weak = app_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(app) = app_weak.upgrade() {
@@ -142,7 +162,7 @@ fn handle_app_event(app: &VoiceInputWindow, event: AppEvent) {
             app.set_settings_visible(false);
             app.set_status_kind(1);
             app.set_status_text("錄音中...".into());
-            app.set_result_text("放開 Alt 後開始辨識".into());
+            app.set_result_text("放開後開始辨識".into());
             let _ = app.show();
         }
         AppEvent::StopRecording => {
@@ -154,7 +174,14 @@ fn handle_app_event(app: &VoiceInputWindow, event: AppEvent) {
         }
         AppEvent::TranscriptionResult(text) => {
             app.set_status_kind(if text.is_empty() { 0 } else { 3 });
-            app.set_status_text(if text.is_empty() { "沒有偵測到文字" } else { "輸入完成" }.into());
+            app.set_status_text(
+                if text.is_empty() {
+                    "沒有偵測到文字"
+                } else {
+                    "輸入完成"
+                }
+                .into(),
+            );
             app.set_result_text(text.into());
             let _ = app.show();
             hide_status_later(app.as_weak());
@@ -180,15 +207,12 @@ fn show_settings(app: &VoiceInputWindow) {
 }
 
 fn hide_status_later(app_weak: slint::Weak<VoiceInputWindow>) {
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(2500));
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(app) = app_weak.upgrade() {
-                if !app.get_settings_visible() {
-                    let _ = app.hide();
-                }
+    slint::Timer::single_shot(Duration::from_millis(2500), move || {
+        if let Some(app) = app_weak.upgrade() {
+            if !app.get_settings_visible() {
+                let _ = app.hide();
             }
-        });
+        }
     });
 }
 
@@ -199,13 +223,39 @@ fn apply_config(app: &VoiceInputWindow, config: &UserConfig) {
         Mode::HoldToTalk => 0,
         Mode::Toggle => 1,
     });
+    app.set_hotkey_index(index_from_hotkey(&config.hotkey));
+    set_hotkey_hint(app, config);
+}
+
+fn set_hotkey_hint(app: &VoiceInputWindow, config: &UserConfig) {
+    let hint = match config.mode {
+        Mode::HoldToTalk => {
+            format!(
+                "按住 {} 開始說話，Ctrl+Alt+M 切換模式",
+                hotkey_display_name(&config.hotkey)
+            )
+        }
+        Mode::Toggle => {
+            format!(
+                "按 {} 切換錄音，Ctrl+Alt+M 切換模式",
+                hotkey_display_name(&config.hotkey)
+            )
+        }
+    };
+    app.set_result_text(hint.into());
 }
 
 fn read_config_from_ui(app: &VoiceInputWindow) -> UserConfig {
     UserConfig {
-        mode: if app.get_mode_index() == 1 { Mode::Toggle } else { Mode::HoldToTalk },
+        mode: if app.get_mode_index() == 1 {
+            Mode::Toggle
+        } else {
+            Mode::HoldToTalk
+        },
         language: language_from_index(app.get_language_index()),
         model_size: model_from_index(app.get_model_index()),
+        hotkey: hotkey_from_index(app.get_hotkey_index()),
+        ..UserConfig::default()
     }
 }
 
@@ -268,4 +318,39 @@ fn model_from_label(label: &SharedString) -> String {
         _ => "tiny",
     }
     .to_string()
+}
+
+// ── Hotkey helpers ──────────────────────────────────────────────────────────
+const HOTKEY_VALUES: &[&str] = &[
+    "alt", "capslock", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+];
+
+fn hotkey_from_label(label: &SharedString) -> String {
+    let s = label.as_str();
+    match s {
+        "Alt (預設)" => "alt".to_string(),
+        "CapsLock" => "capslock".to_string(),
+        _ if s.starts_with('F') => s.to_lowercase(),
+        _ => "alt".to_string(),
+    }
+}
+
+fn index_from_hotkey(hotkey: &str) -> i32 {
+    HOTKEY_VALUES.iter().position(|&v| v == hotkey).unwrap_or(0) as i32
+}
+
+fn hotkey_from_index(index: i32) -> String {
+    HOTKEY_VALUES
+        .get(index as usize)
+        .unwrap_or(&"alt")
+        .to_string()
+}
+
+fn hotkey_display_name(hotkey: &str) -> String {
+    match hotkey {
+        "capslock" => "CapsLock".to_string(),
+        "alt" => "Alt".to_string(),
+        s if s.starts_with('f') => s.to_uppercase(),
+        _ => hotkey.to_string(),
+    }
 }

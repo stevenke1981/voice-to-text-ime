@@ -12,6 +12,7 @@ export component VoiceInputWindow inherits Window {
     in property <int> mode-index;
     in property <int> language-index;
     in property <int> model-index;
+    in property <int> hotkey-index;
     in property <string> status-text: "就緒";
     in property <string> result-text;
     in property <int> status-kind;
@@ -20,6 +21,7 @@ export component VoiceInputWindow inherits Window {
     callback mode-changed(string);
     callback language-changed(string);
     callback model-changed(string);
+    callback hotkey-changed(string);
     callback autostart-changed(bool);
 
     Rectangle {
@@ -97,7 +99,7 @@ export component VoiceInputWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                text: result-text == "" ? "Alt 按住說話，Ctrl+Alt+M 切換模式" : result-text;
+                                text: result-text == "" ? "Ctrl+Alt+M 切換模式" : result-text;
                                 color: #98a2b3;
                                 font-size: 12px;
                                 overflow: elide;
@@ -141,6 +143,18 @@ export component VoiceInputWindow inherits Window {
                         model: ["按住說話", "切換模式"];
                         current-index: mode-index;
                         selected(index) => { root.mode-changed(index); }
+                    }
+                }
+
+                HorizontalBox {
+                    height: 36px;
+                    Text { text: "快速鍵"; color: #cbd5e1; font-size: 14px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    ComboBox {
+                        width: 180px;
+                        model: ["Alt (預設)", "CapsLock", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"];
+                        current-index: hotkey-index;
+                        selected(value) => { root.hotkey-changed(value); }
                     }
                 }
 

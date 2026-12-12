@@ -12,8 +12,7 @@ pub fn get() -> bool {
 }
 
 pub fn set(enabled: bool) -> std::io::Result<()> {
-    let run = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?;
+    let run = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?;
     if enabled {
         let path = std::env::current_exe()
             .map(|p| p.to_string_lossy().into_owned())

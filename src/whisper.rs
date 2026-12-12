@@ -1,6 +1,6 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use candle_core::{Device, Tensor};
-use candle_transformers::models::whisper::{Config, audio, quantized_model::Whisper};
+use candle_transformers::models::whisper::{audio, quantized_model::Whisper, Config};
 use hf_hub::api::sync::Api;
 use tokenizers::Tokenizer;
 
@@ -15,8 +15,8 @@ pub struct WhisperEngine {
 
 impl WhisperEngine {
     pub fn new(model_size: &str, language: &str) -> Result<Self> {
-        let device = Device::new_cuda(0).context("CUDA is required but not available")?;
-        
+        let device = Device::new_cuda(0).unwrap_or(Device::Cpu);
+
         let api = Api::new()?;
         let model_id = match model_size {
             "tiny" => "oxide-lab/whisper-tiny-GGUF",
@@ -30,10 +30,10 @@ impl WhisperEngine {
             "small" => "openai/whisper-small",
             _ => "openai/whisper-tiny",
         };
-        
+
         let model_repo = api.model(model_id.to_string());
         let config_repo = api.model(config_id.to_string());
-        
+
         let model_file = match model_size {
             "tiny" => "whisper-tiny-q4_0.gguf",
             "base" => "whisper-base-q4_0.gguf",
@@ -47,8 +47,11 @@ impl WhisperEngine {
 
         let tokenizer = Tokenizer::from_file(tokenizer_path).map_err(|e| anyhow!(e))?;
         let config: Config = serde_json::from_str(&std::fs::read_to_string(config_path)?)?;
-        
-        let vb = candle_transformers::quantized_var_builder::VarBuilder::from_gguf(&model_path, &device)?;
+
+        let vb = candle_transformers::quantized_var_builder::VarBuilder::from_gguf(
+            &model_path,
+            &device,
+        )?;
         let model = Whisper::load(&vb, config.clone())?;
 
         // 載入 Mel Filters
@@ -75,26 +78,43 @@ impl WhisperEngine {
 
         let mel = audio::pcm_to_mel(&self.config, pcm_data, &self.mel_filters);
         let mel_len = mel.len();
-        let mel = Tensor::from_vec(mel, (1, self.config.num_mel_bins, mel_len / self.config.num_mel_bins), &self.device)?;
-        
+        let mel = Tensor::from_vec(
+            mel,
+            (
+                1,
+                self.config.num_mel_bins,
+                mel_len / self.config.num_mel_bins,
+            ),
+            &self.device,
+        )?;
+
         let audio_features = self.model.encoder.forward(&mel, true)?;
 
         let lang_token = format!("<|{}|>", self.language);
         let mut tokens = vec![
-            self.tokenizer.token_to_id("<|startoftranscript|>").unwrap_or(50258),
+            self.tokenizer
+                .token_to_id("<|startoftranscript|>")
+                .unwrap_or(50258),
             self.tokenizer.token_to_id(&lang_token).unwrap_or(50260),
-            self.tokenizer.token_to_id("<|transcribe|>").unwrap_or(50359),
-            self.tokenizer.token_to_id("<|notimestamps|>").unwrap_or(50363),
+            self.tokenizer
+                .token_to_id("<|transcribe|>")
+                .unwrap_or(50359),
+            self.tokenizer
+                .token_to_id("<|notimestamps|>")
+                .unwrap_or(50363),
         ];
 
         for _i in 0..self.config.max_target_positions {
             let token_t = Tensor::new(&tokens[..], &self.device)?.unsqueeze(0)?;
-            let logits = self.model.decoder.forward(&token_t, &audio_features, true)?;
+            let logits = self
+                .model
+                .decoder
+                .forward(&token_t, &audio_features, true)?;
             let logits = logits.squeeze(0)?;
             let last_logits = logits.get(logits.dim(0)? - 1)?;
-            
+
             let next_token = last_logits.argmax(0)?.to_scalar::<u32>()?;
-            
+
             // 使用 tokenizer 獲取 EOT ID 或從 config (雖然 config 沒這欄位，通常是 50257)
             if next_token == 50257 {
                 break;
@@ -102,7 +122,10 @@ impl WhisperEngine {
             tokens.push(next_token);
         }
 
-        let text = self.tokenizer.decode(&tokens, true).map_err(|e| anyhow!(e))?;
+        let text = self
+            .tokenizer
+            .decode(&tokens, true)
+            .map_err(|e| anyhow!(e))?;
         Ok(text)
     }
 }

@@ -1,0 +1,75 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "rust-${{ runner.os }}"
+
+      - name: Prepare CPU-only build (disable local CUDA / MSVC config)
+        shell: pwsh
+        run: |
+          # The project's .cargo/config.toml hardcodes CUDA_PATH + specific old MSVC 14.44 paths
+          # (required for local CUDA 12.8 + VS 2026 compatibility).
+          # GitHub runners have no CUDA toolkit and use different VS installation paths.
+          # We temporarily back it up so that:
+          #   - No CUDA_PATH is forced (candle build.rs would fail)
+          #   - LIB/INCLUDE don't point to non-existent directories (would break linker)
+          if (Test-Path ".cargo/config.toml") {
+            Write-Host "[CI] Backing up .cargo/config.toml (contains CUDA-specific env)"
+            Move-Item ".cargo/config.toml" ".cargo/config.toml.bak" -Force
+          }
+
+      - name: Build (CPU fallback only — no CUDA on GitHub runners)
+        # CUDA is skipped because GitHub-hosted runners do not have NVIDIA CUDA Toolkit.
+        # The app supports runtime CPU fallback (see src/whisper.rs: Device::new_cuda(0).unwrap_or(Device::Cpu)).
+        #
+        # Current Cargo.toml hardcodes:
+        #   candle-core = { version = "0.8.2", features = ["cuda"] }
+        #   candle-nn   = { version = "0.8.2", features = ["cuda"] }
+        #
+        # There is no [features] section, so `--no-default-features` alone has no effect.
+        # We use `--config` to override the dependency features to [] (empty) for this build.
+        # This is the recommended way to achieve CPU-only build without modifying Cargo.toml.
+        #
+        # If you later add proper feature flags to Cargo.toml:
+        #   [features]
+        #   default = ["cuda"]
+        #   cuda = ["candle-core/cuda", "candle-nn/cuda"]
+        # then you can simplify to: cargo build --release --no-default-features
+        run: cargo build --release --config 'dependencies.candle-core.features=[]' --config 'dependencies.candle-nn.features=[]'
+
+      - name: Restore .cargo/config.toml (for cleanliness)
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path ".cargo/config.toml.bak") {
+            Write-Host "[CI] Restoring .cargo/config.toml"
+            Move-Item ".cargo/config.toml.bak" ".cargo/config.toml" -Force
+          }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-to-text-ime
+          path: target/release/voice-to-text-ime.exe
+          retention-days: 7
